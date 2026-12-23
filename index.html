@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ระบบเช็กชื่อเข้าเรียนด้วย QR Code</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Sarabun', sans-serif; }
+  </style>
+</head>
+<body class="bg-slate-100 min-h-screen p-3 sm:p-5">
+
+  <div class="max-w-3xl mx-auto bg-white rounded-2xl shadow-lg overflow-hidden">
+    <!-- Header -->
+    <div class="bg-indigo-600 text-white p-5 text-center">
+      <h1 class="text-xl sm:text-2xl font-bold">ระบบเช็กชื่อเข้าเรียนอัตโนมัติ (QR Code)</h1>
+      <p class="text-indigo-100 text-sm mt-1">สแกนปุ๊บ บันทึกวันที่-เวลาจริงตอนสแกนเข้า • 12 รายชื่อ</p>
+    </div>
+
+    <!-- Tabs -->
+    <div class="flex flex-wrap border-b text-sm sm:text-base">
+      <button onclick="switchTab('scan')" id="tab-scan" class="flex-1 min-w-[110px] py-3 font-semibold text-indigo-600 border-b-2 border-indigo-600 bg-indigo-50">📷 สแกนเช็กชื่อ</button>
+      <button onclick="switchTab('cards')" id="tab-cards" class="flex-1 min-w-[110px] py-3 font-semibold text-gray-500">📇 บัตร QR (12)</button>
+      <button onclick="switchTab('gen')" id="tab-gen" class="flex-1 min-w-[110px] py-3 font-semibold text-gray-500">➕ สร้าง QR</button>
+      <button onclick="switchTab('list')" id="tab-list" class="flex-1 min-w-[110px] py-3 font-semibold text-gray-500">📋 เข้าเรียน (<span id="count-badge">0</span>)</button>
+    </div>
+
+    <!-- Tab 1: Scan -->
+    <div id="page-scan" class="p-5">
+      <div id="reader" class="w-full rounded-xl overflow-hidden bg-black"></div>
+      <div class="mt-4 flex gap-2 justify-center">
+        <button onclick="startScanner()" class="bg-indigo-600 text-white px-5 py-2 rounded-lg font-semibold hover:bg-indigo-700">เปิดกล้องสแกน</button>
+        <button onclick="stopScanner()" class="bg-gray-200 text-gray-700 px-5 py-2 rounded-lg font-semibold hover:bg-gray-300">ปิดกล้อง</button>
+      </div>
+
+      <!-- Result Popup Card -->
+      <div id="scan-result" class="hidden mt-5 p-4 rounded-xl bg-emerald-50 border-2 border-emerald-500 text-center">
+        <div class="text-emerald-600 text-3xl font-bold">✅ เข้าเรียนแล้ว!</div>
+        <div id="res-name" class="text-xl font-bold text-gray-800 mt-2"></div>
+        <div id="res-dept" class="text-md text-indigo-600 font-semibold"></div>
+        <div id="res-time" class="text-sm text-gray-700 font-medium mt-1"></div>
+        <div id="res-mode" class="text-xs text-gray-500 mt-1"></div>
+      </div>
+    </div>
+
+    <!-- Tab 2: Preloaded QR Cards -->
+    <div id="page-cards" class="p-5 hidden">
+      <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
+        <div>
+          <h2 class="font-bold text-gray-800">บัตร QR Code ประจำตัว (12 คน)</h2>
+          <p class="text-xs text-gray-500">สแกนแล้วจะประทับ "วันที่ + เวลาจริง" ณ วินาทีที่สแกนเข้า</p>
+        </div>
+        <div class="flex gap-2">
+          <button onclick="togglePageQR()" class="bg-indigo-600 text-white text-sm px-3 py-1.5 rounded-lg hover:bg-indigo-700">🔗 QR ลิงก์หน้าเว็บ</button>
+          <button onclick="window.print()" class="bg-slate-800 text-white text-sm px-3 py-1.5 rounded-lg hover:bg-slate-900">🖨️ พิมพ์บัตร</button>
+        </div>
+      </div>
+
+      <div id="page-qr-box" class="hidden mb-5 p-4 border rounded-xl bg-indigo-50 text-center">
+        <div class="font-bold text-indigo-900 text-sm mb-2">QR Code สำหรับเปิดหน้าเว็บนี้</div>
+        <div id="qrcode-page" class="flex justify-center"></div>
+        <div id="page-url-text" class="text-xs text-gray-600 mt-2 break-all"></div>
+      </div>
+
+      <div id="cards-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-4"></div>
+    </div>
+
+    <!-- Tab 3: Generate QR -->
+    <div id="page-gen" class="p-5 hidden">
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-semibold text-gray-700 mb-1">ชื่อ - นามสกุล</label>
+          <input type="text" id="input-name" placeholder="เช่น นาย อดิเทพ นกกลาง (ไอซ์)" class="w-full border rounded-lg p-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+        </div>
+        <div>
+          <label class="block text-sm font-semibold text-gray-700 mb-1">แผนก / สาขาวิชา</label>
+          <select id="input-dept" class="w-full border rounded-lg p-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="ช่างยนต์">ช่างยนต์</option>
+            <option value="ช่างกล">ช่างกล</option>
+            <option value="บัญชี">บัญชี</option>
+            <option value="คอมพิวเตอร์ธุรกิจ">คอมพิวเตอร์ธุรกิจ</option>
+            <option value="ภาษาต่างประเทศ">ภาษาต่างประเทศ</option>
+          </select>
+        </div>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <button onclick="generateQR(false)" class="flex-1 bg-indigo-600 text-white py-2.5 rounded-lg font-semibold hover:bg-indigo-700">สร้าง QR ประจำตัว (ใช้เวลาจริงตอนสแกน)</button>
+          <button onclick="generateQR(true)" class="flex-1 bg-amber-600 text-white py-2.5 rounded-lg font-semibold hover:bg-amber-700">สร้าง QR ล็อกวัน-เวลาตอนนี้</button>
+        </div>
+      </div>
+
+      <div id="qr-output" class="hidden mt-6 text-center p-5 border-2 border-dashed border-gray-300 rounded-xl bg-gray-50">
+        <div id="qrcode" class="flex justify-center"></div>
+        <div id="qr-label-name" class="font-bold text-lg mt-3"></div>
+        <div id="qr-label-dept" class="text-indigo-600 font-semibold"></div>
+        <div id="qr-label-stamp" class="text-xs text-amber-700 font-medium mt-1"></div>
+        <p class="text-xs text-gray-500 mt-2">* แคปหน้าจอหรือบันทึกรูปนี้ไว้ให้เจ้าตัวใช้สแกนได้เลย</p>
+      </div>
+    </div>
+
+    <!-- Tab 4: Attendance List -->
+    <div id="page-list" class="p-5 hidden">
+      <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
+        <h2 class="font-bold text-gray-700">ประวัติการสแกนเข้าเรียน</h2>
+        <div class="flex gap-2">
+          <button onclick="exportCSV()" class="bg-emerald-600 text-white text-sm px-3 py-1.5 rounded-lg hover:bg-emerald-700">📥 โหลด Excel (CSV)</button>
+          <button onclick="clearData()" class="bg-red-100 text-red-600 text-sm px-3 py-1.5 rounded-lg hover:bg-red-200">ล้างข้อมูล</button>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm text-left border-collapse">
+          <thead class="bg-gray-100 text-gray-700">
+            <tr>
+              <th class="p-2 border">วันที่สแกนเข้า</th>
+              <th class="p-2 border">เวลาที่สแกนเข้า</th>
+              <th class="p-2 border">ชื่อ-นามสกุล</th>
+              <th class="p-2 border">แผนก</th>
+            </tr>
+          </thead>
+          <tbody id="attendance-table"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STUDENTS = [
+      { name: 'นาย อดิเทพ นกกลาง (ไอซ์)', dept: 'ช่างยนต์' },
+      { name: 'นาย สืบสกุล โคตรทาดา (แดน)', dept: 'ช่างยนต์' },
+      { name: 'นาย นำชัย อินทร์ช้าง (น้ำ)', dept: 'ช่างกล' },
+      { name: 'นาย ปวรปรัชญ์ ลอทอง (พี)', dept: 'บัญชี' },
+      { name: 'นาย พีรพงษ์ ทวีศักดิ์ (แม็ก)', dept: 'คอมพิวเตอร์ธุรกิจ' },
+      { name: 'นาย พลากร อินทนนท์ (ตัน)', dept: 'คอมพิวเตอร์ธุรกิจ' },
+      { name: 'นางสาว รินรดา ทาวัน (เบียร์)', dept: 'คอมพิวเตอร์ธุรกิจ' },
+      { name: 'นางสาว กัญญาพัชร โมธรรม (อั้ม)', dept: 'คอมพิวเตอร์ธุรกิจ' },
+      { name: 'นางสาว สุพิชญา จันทำ (หมิง)', dept: 'คอมพิวเตอร์ธุรกิจ' },
+      { name: 'นางสาว สุภลักษณ์ บุญกลาง (ขนุน)', dept: 'คอมพิวเตอร์ธุรกิจ' },
+      { name: 'นาย พชรดนัย เผื่อนกลาง (ปาล์ม)', dept: 'ภาษาต่างประเทศ' },
+      { name: 'นางสาว พรศิริ คุ้มโนน้อย (พลอย)', dept: 'ภาษาต่างประเทศ' }
+    ];
+
+    let html5QrCode;
+    let records = JSON.parse(localStorage.getItem('attendance_records') || '[]');
+    let lastScan = '';
+    let lastScanTime = 0;
+
+    function nowThaiStamp() {
+      const dt = new Date();
+      return {
+        date: dt.toLocaleDateString('th-TH'),
+        time: dt.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      };
+    }
+
+    function switchTab(tab) {
+      ['scan', 'cards', 'gen', 'list'].forEach(t => {
+        document.getElementById('page-' + t).classList.add('hidden');
+        document.getElementById('tab-' + t).className = 'flex-1 min-w-[110px] py-3 font-semibold text-gray-500';
+      });
+      document.getElementById('page-' + tab).classList.remove('hidden');
+      document.getElementById('tab-' + tab).className = 'flex-1 min-w-[110px] py-3 font-semibold text-indigo-600 border-b-2 border-indigo-600 bg-indigo-50';
+      if (tab === 'list') renderTable();
+    }
+
+    function togglePageQR() {
+      const box = document.getElementById('page-qr-box');
+      box.classList.toggle('hidden');
+      const target = document.getElementById('qrcode-page');
+      if (!box.classList.contains('hidden') && target.innerHTML === '') {
+        const url = window.location.href;
+        document.getElementById('page-url-text').innerText = url;
+        new QRCode(target, { text: url, width: 170, height: 170 });
+      }
+    }
+
+    function renderStudentCards() {
+      const grid = document.getElementById('cards-grid');
+      grid.innerHTML = '';
+      STUDENTS.forEach((student, idx) => {
+        const card = document.createElement('div');
+        card.className = 'border rounded-xl p-4 bg-slate-50 flex flex-col items-center text-center';
+
+        const qrBox = document.createElement('div');
+        qrBox.id = 'qr-card-' + idx;
+        qrBox.className = 'mb-3';
+
+        const nameEl = document.createElement('div');
+        nameEl.className = 'font-bold text-gray-800 text-sm';
+        nameEl.innerText = student.name;
+
+        const deptEl = document.createElement('div');
+        deptEl.className = 'text-indigo-600 text-xs font-semibold mt-0.5';
+        deptEl.innerText = 'แผนก: ' + student.dept;
+
+        card.appendChild(qrBox);
+        card.appendChild(nameEl);
+        card.appendChild(deptEl);
+        grid.appendChild(card);
+
+        new QRCode(qrBox, {
+          text: JSON.stringify({ type: 'ATTENDANCE_STUDENT', name: student.name, dept: student.dept }),
+          width: 150,
+          height: 150
+        });
+      });
+    }
+
+    function generateQR(lockStamp) {
+      const name = document.getElementById('input-name').value.trim();
+      const dept = document.getElementById('input-dept').value;
+      if (!name) return alert('กรุณากรอกชื่อ-นามสกุลก่อนครับ');
+
+      const stamp = nowThaiStamp();
+      const payload = lockStamp
+        ? { type: 'ATTENDANCE_STAMPED', name, dept, date: stamp.date, time: stamp.time }
+        : { type: 'ATTENDANCE_STUDENT', name, dept };
+
+      document.getElementById('qrcode').innerHTML = '';
+      new QRCode(document.getElementById('qrcode'), { text: JSON.stringify(payload), width: 200, height: 200 });
+
+      document.getElementById('qr-label-name').innerText = name;
+      document.getElementById('qr-label-dept').innerText = 'แผนก: ' + dept;
+      document.getElementById('qr-label-stamp').innerText = lockStamp
+        ? `ล็อกเวลาที่สร้าง: ${stamp.date} ${stamp.time} น.`
+        : 'โหมดเวลาจริง: บันทึกวันที่-เวลาตอนสแกนเข้า';
+      document.getElementById('qr-output').classList.remove('hidden');
+    }
+
+    function startScanner() {
+      if (!html5QrCode) html5QrCode = new Html5Qrcode("reader");
+      html5QrCode.start(
+        { facingMode: "environment" },
+        { fps: 10, qrbox: { width: 250, height: 250 } },
+        onScanSuccess
+      ).catch(err => alert('เปิดกล้องไม่ได้: ' + err));
+    }
+
+    function stopScanner() {
+      if (html5QrCode && html5QrCode.isScanning) {
+        html5QrCode.stop();
+      }
+    }
+
+    function onScanSuccess(decodedText) {
+      const now = Date.now();
+      if (decodedText === lastScan && now - lastScanTime < 3000) return;
+      lastScan = decodedText;
+      lastScanTime = now;
+
+      try {
+        const info = JSON.parse(decodedText);
+        if (!info.name || !info.dept) throw new Error();
+
+        const live = nowThaiStamp();
+        const isStamped = info.type === 'ATTENDANCE_STAMPED' && info.date && info.time;
+        const dateStr = live.date;
+        const timeStr = live.time;
+
+        records.unshift({
+          date: dateStr,
+          time: timeStr,
+          name: info.name,
+          dept: info.dept,
+          qrStamp: isStamped ? `${info.date} ${info.time}` : '-'
+        });
+        localStorage.setItem('attendance_records', JSON.stringify(records));
+        updateCount();
+
+        document.getElementById('res-name').innerText = info.name;
+        document.getElementById('res-dept').innerText = 'แผนก: ' + info.dept;
+        document.getElementById('res-time').innerText = `สแกนเข้าวันที่ ${dateStr} เวลา ${timeStr} น.`;
+        document.getElementById('res-mode').innerText = isStamped
+          ? `(QR นี้มีเวลาฝังไว้ตอนสร้าง: ${info.date} ${info.time} น.)`
+          : 'บันทึกจากเวลาจริงขณะสแกน';
+        document.getElementById('scan-result').classList.remove('hidden');
+      } catch {
+        alert('QR Code นี้ไม่ใช่บัตรเช็กชื่อของระบบครับ');
+      }
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById('attendance-table');
+      tbody.innerHTML = records.map(r => `
+        <tr class="hover:bg-gray-50">
+          <td class="p-2 border">${r.date}</td>
+          <td class="p-2 border">${r.time}</td>
+          <td class="p-2 border font-semibold">${r.name}</td>
+          <td class="p-2 border text-indigo-600">${r.dept}</td>
+        </tr>
+      `).join('') || '<tr><td colspan="4" class="p-4 text-center text-gray-400">ยังไม่มีข้อมูลการสแกน</td></tr>';
+    }
+
+    function updateCount() {
+      document.getElementById('count-badge').innerText = records.length;
+    }
+
+    function exportCSV() {
+      if (records.length === 0) return alert('ยังไม่มีข้อมูลให้ดาวน์โหลด');
+      let csv = '\uFEFFวันที่สแกนเข้า,เวลาที่สแกนเข้า,ชื่อ-นามสกุล,แผนก,เวลาที่ฝังในQR\n';
+      records.forEach(r => csv += `${r.date},${r.time},"${r.name}","${r.dept}","${r.qrStamp || '-'}"\n`);
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'attendance_list.csv';
+      link.click();
+    }
+
+    function clearData() {
+      if (confirm('ต้องการล้างรายชื่อที่เข้าเรียนทั้งหมดใช่ไหม?')) {
+        records = [];
+        localStorage.removeItem('attendance_records');
+        updateCount();
+        renderTable();
+      }
+    }
+
+    renderStudentCards();
+    updateCount();
+  </script>
+</body>
+</html>
